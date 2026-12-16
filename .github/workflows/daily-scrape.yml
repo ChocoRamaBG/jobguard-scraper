@@ -1,0 +1,57 @@
+name: Daily jobs.bg scrape
+
+on:
+  schedule:
+    - cron: "17 4 * * *" # 04:17 UTC = 06:17 Sofia in winter, 07:17 in summer
+  workflow_dispatch: # lets you start a run by hand from the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jobs-bg-scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Scrape jobs.bg
+        id: scrape
+        continue-on-error: true
+        run: python scraper.py --headless --out data/snapshots
+
+      - name: Save the snapshot to the repo
+        if: always()
+        run: |
+          gzip -f data/snapshots/jobs_bg_*.csv 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/snapshots
+          if git diff --cached --quiet; then echo "Nothing new to save"; exit 0; fi
+          git commit -m "jobs.bg snapshot $(TZ=Europe/Sofia date +%F)"
+          git pull --rebase
+          git push
+
+      - name: Report
+        if: always()
+        run: |
+          latest=$(ls -t data/snapshots/jobs_bg_*.json 2>/dev/null | head -1)
+          if [ -n "$latest" ]; then cat "$latest"; fi
+          if [ "${{ steps.scrape.outcome }}" != "success" ]; then
+            echo "::error::The scraper did not finish cleanly. The status above says why (blocked, incomplete, no_cards or error)."
+            exit 1
+          fi
