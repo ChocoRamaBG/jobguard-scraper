@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+# Local test runs (python scraper.py writes to data/). The daily GitHub snapshots live in data/snapshots/.
+data/*.csv
+data/*.json
